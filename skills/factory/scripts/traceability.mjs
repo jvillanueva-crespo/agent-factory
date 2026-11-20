@@ -5,7 +5,7 @@
 // In reverse: changed code that appears in no AC's TRACES shows up as "Code without a requirement".
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { acOfTest, isTestFile, parseArgs, repoRoot, runDir, write } from './lib.mjs';
+import { acsOfTest, isTestFile, parseArgs, readRedMap, repoRoot, runDir, write } from './lib.mjs';
 
 const a = parseArgs();
 if (!a.issue || !a['plan-file']) { console.log('Usage: node traceability.mjs --issue <n> --plan-file <plan.md> [--traces-file <traces.txt>]'); process.exit(2); }
@@ -16,19 +16,23 @@ const green = load('results-green.json');
 const mutation = load('results-mutation.json');
 const plan = readFileSync(a['plan-file'], 'utf8');
 const traces = a['traces-file'] && existsSync(a['traces-file']) ? readFileSync(a['traces-file'], 'utf8') : '';
+const map = readRedMap(d);
 
-// Criteria from the plan: first line of each AC-n; "manual" on the line = you test it.
+// Criteria from the plan: the line that defines each AC ("- AC-1: …" or "- UC04-AC1: …"); "manual" on the line = you test it.
 const acs = new Map();
 for (const l of plan.split(/\r?\n/)) {
-  const m = l.match(/\b(AC-\d+)\b\s*[:.)\]—-]*\s*(.*)/);
-  if (m && !acs.has(m[1])) acs.set(m[1], { text: m[2].split(' · ')[0].replace(/\*\*|`/g, '').slice(0, 70), manual: /\bmanual\b/i.test(l), files: [] });
+  const m = l.match(/^\s*-?\s*\**(?:[A-Za-z]+\d*-)?AC-?(\d+)\**\s*[:.)\]—-]\s*(.*)/);
+  const id = m && `AC-${m[1]}`;
+  if (m && !acs.has(id)) acs.set(id, { text: m[2].split(' · ')[0].replace(/\*\*|`/g, '').slice(0, 70), manual: /\bmanual\b/i.test(l), files: [] });
 }
 // TRACES: "AC-n — files — tests"
 for (const l of traces.split(/\r?\n/)) {
-  const id = (l.match(/\bAC-\d+\b/) || [])[0];
+  const n = (l.match(/\bAC-?(\d+)\b/) || [])[1];
+  const id = n && `AC-${n}`;
   if (!id) continue;
   if (!acs.has(id)) acs.set(id, { text: '(not in the plan)', manual: false, files: [] });
-  const files = (l.match(/[\w./\\-]+\.[A-Za-z]\w*/g) || []).map((p) => p.replace(/\\/g, '/')).filter((p) => !isTestFile(p));
+  // Only the middle part (production files): the last part lists the tests, whose names are not "code asked for".
+  const files = ((l.split(/\s+[—–]\s+/)[1] ?? l).match(/[\w./\\-]+\.[A-Za-z]\w*/g) || []).map((p) => p.replace(/\\/g, '/')).filter((p) => !isTestFile(p));
   acs.get(id).files.push(...files);
 }
 
@@ -37,9 +41,9 @@ const tests = green?.tests ?? [];
 const rows = [];
 let covered = 0; let failing = 0; let noTest = 0; let manuals = 0;
 for (const [id, ac] of acs) {
-  const own = tests.filter((t) => acOfTest(t) === id);
+  const own = tests.filter((t) => acsOfTest(t, map).includes(id));
   const isManual = ac.manual && !own.length;
-  const redOk = red && !isManual ? ((red.tests ?? []).some((t) => acOfTest(t) === id && t.status === 'fail') || (red.ok && !(red.tests ?? []).length)) : null;
+  const redOk = red && !isManual ? ((red.tests ?? []).some((t) => acsOfTest(t, map).includes(id) && t.status === 'fail') || (red.ok && !(red.tests ?? []).length)) : null;
   const alive = (mutation?.alive ?? []).filter((v) => ac.files.some((f) => same(v.file, f))).length;
   let status;
   if (isManual) { status = 'manual 👤'; manuals++; } else if (!own.length) { status = 'no test ⚠️'; noTest++; } else if (own.some((t) => t.status === 'fail')) { status = 'fails ❌'; failing++; } else { status = 'covered ✅'; covered++; }
@@ -53,7 +57,7 @@ const passing = tests.filter((t) => t.status === 'pass').length;
 const failed = tests.filter((t) => t.status === 'fail');
 const skipped = tests.filter((t) => t.status === 'skipped').length;
 const secs = tests.reduce((s, t) => s + t.seconds, 0).toFixed(1);
-const fresh = tests.filter((t) => acOfTest(t));
+const fresh = tests.filter((t) => acsOfTest(t, map).length);
 
 const md = [
   `## Traceability · issue #${a.issue}`,

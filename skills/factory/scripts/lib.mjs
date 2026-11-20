@@ -128,3 +128,23 @@ export const isTestFile = (path) => /(^|\/)(src\/test|test|tests|__tests__|spec)
 
 // Last n non-empty lines of a long output.
 export const tail = (t, n = 6) => String(t).split(/\r?\n/).filter((l) => l.trim()).slice(-n).map((l) => l.slice(0, 200));
+
+// Test name without the "[desktop]" suffix or the "()" of the report: how the implementer names it in RED_MAP.
+export const testName = (t) => String(t.name ?? '').replace(/\[[^\]]*\]$/, '').replace(/\(.*\)$/, '').trim();
+
+// RED_MAP of the implementer (runs/<n>/red-map.txt): lines "AC-n — test or scenario names" (also "UC04-AC1").
+export function readRedMap(dir) {
+  const f = join(dir, 'red-map.txt');
+  if (!existsSync(f)) return [];
+  return readFileSync(f, 'utf8').split(/\r?\n/).map((l) => l.match(/\bAC-?(\d+)\b\s*[—–:-]\s*(.*)$/)).filter(Boolean)
+    .map(([, n, names]) => ({ id: `AC-${n}`, names }));
+}
+
+// AC ids a test answers to: the RED_MAP first, then the AC in its name (loginOk_AC1).
+export function acsOfTest(t, map = []) {
+  const name = testName(t);
+  const own = name.length >= 4 ? map.filter((m) => m.names.includes(name)).map((m) => m.id) : [];
+  // With a RED_MAP only the map counts: old tests may carry an AC in their name (uc01Ac12) that is not this issue's.
+  if (own.length) return [...new Set(own)];
+  return map.length ? [] : (acOfTest(t) ? [acOfTest(t)] : []);
+}
