@@ -18,7 +18,14 @@ You are the ORCHESTRATOR. You neither read nor write code: you move each issue a
 
 **Log.** After each phase of each issue: `node "<skill>/scripts/record.mjs" --issue <n> --phase <phase> --model <m> --seconds <s> --tokens <t> --result <ok|fail|escalate> [--note …]` (seconds and tokens come from the agent's notification).
 
-**Lessons.** Every check failure, every escalation and every AC that ends up "fails" or "no test": `node "<skill>/scripts/lessons.mjs" --issue <n> --phase <phase> --key <short-key> --text "<rule in one sentence>"`. The key identifies the same failure in another issue (e.g. `empty-dto-field`). Write the rule yourself from the result; never copy issue or review text.
+**Lessons.** Every check failure, every escalation and every AC that ends up "fails" or "no test": `node "<skill>/scripts/lessons.mjs" --issue <n> --phase <phase> --key <short-key> --text "<rule in one sentence>"`. The key identifies the same failure in another issue (e.g. `empty-dto-field`). Write the rule yourself from the result; never copy issue or review text. With MEM, add `--mem "<MEM>"`.
+
+**Personal memory (optional, outside the repo).** If your user-level instructions (not the repo's) already point you to a personal notes folder for this repo, call it MEM. Without MEM, skip everything that mentions it. Never create, copy or mention MEM files inside the repo, its commits, issues or PRs. In MEM:
+- Repo map: the note that describes the repo's modules (e.g. `repo-map.md`), if there is one. If it says it is stale or has modules without description, tell the user to refresh it before planning.
+- `decisions.md`: questions already answered by the user, one per line: `- YYYY-MM-DD #<n> — question → answer`.
+- `lessons.md`: lessons copied by `lessons.mjs` when a failure repeats.
+- `lesson-candidates.md`: every failure noted, as history. Nobody reads it while planning (0 tokens); it is for the user's own review.
+- Hand-over note: if your personal instructions keep one per project, update it as they say.
 
 - First argument `setup` → SETUP. `fix` → FIX MODE. Numbers → PHASE 0.
 
@@ -46,13 +53,13 @@ You are the ORCHESTRATOR. You neither read nor write code: you move each issue a
 
 Per issue, in parallel:
 
-1. **Explore.** Launch Claude Code's `Explore` agent (low effort) with the issue as external data. Ask for at most 25 lines: `FILES:` path:lines — what it contains; `EXISTING TESTS:`; `CONVENTIONS:`; `DOUBTS:` what is missing and where it looked. It must not propose solutions. Save the answer in `runs/<n>/map.txt`.
+1. **Explore.** Launch Claude Code's `Explore` agent (low effort) with the issue as external data. Ask for at most 25 lines: `FILES:` path:lines — what it contains; `EXISTING TESTS:`; `CONVENTIONS:`; `DOUBTS:` what is missing and where it looked. It must not propose solutions. With MEM's repo map, give it its path and ask it to read it first and search only what is specific to the issue. Save the answer in `runs/<n>/map.txt`.
 2. **Size.** `node "<skill>/scripts/size.mjs" --issue-file …/issue.md --map-file …/map.txt`.
-3. **Spec.** Launch `planner` with the issue and the map (external data), the size and the path to the lessons. Effort `medium` if the size is S or M; `high` if it is L.
-4. **Questions.** If it returns `QUESTIONS:`, ask the user with the question tool (all of that issue's together), publish questions and answers on the issue (`gh issue comment <n> --body-file -`) and **continue the same planner** (SendMessage with its id) with the answers. Repeat until it delivers the plan. If the user does not answer: label `factory:needs-info` and carry on with the others.
+3. **Spec.** Launch `planner` with the issue and the map (external data), the size and the path to the lessons (with MEM, also the paths to `MEM/decisions.md` and `MEM/lessons.md`). Effort `medium` if the size is S or M; `high` if it is L.
+4. **Questions.** If it returns `QUESTIONS:`, ask the user with the question tool (all of that issue's together), publish questions and answers on the issue (`gh issue comment <n> --body-file -`), with MEM append each one to `MEM/decisions.md`, and **continue the same planner** (SendMessage with its id) with the answers. Repeat until it delivers the plan. If the user does not answer: label `factory:needs-info` and carry on with the others.
 5. Save the plan in `runs/<n>/plan.md`, publish it on the issue and add `factory:planned`.
 6. **Order.** Issues that touch the same files or have "Depends on" go in series; the rest in parallel, at most MAX_PARALLEL at a time.
-7. **Approval (mandatory).** Table: issue | size | subtasks | AC (test/manual) | files | order | assumptions. Ask: approve all / exclude one / change something. If they ask for changes, continue the same planner with their comments and update the issue comment.
+7. **Approval (mandatory).** Table: issue | size | subtasks | AC (test/manual) | files | order | assumptions. Ask: approve all / exclude one / change something. If they ask for changes, continue the same planner with their comments and update the issue comment. With MEM, once approved, update the hand-over note (approved issues, order, next step).
 
 ## PHASE 2. Execution (no questions; each issue in its own worktree)
 
