@@ -123,6 +123,7 @@ export const acOfTest = (t) => {
 
 // Is this a test file? (Java, JS/TS, Python, Go conventions)
 export const isTestFile = (path) => /(^|\/)(src\/test|test|tests|__tests__|spec)\//i.test(path)
+  || /(^|\/)src\/[A-Za-z]*[Tt]est\//.test(path)
   || /(Test|Tests|IT)\.\w+$|\.(test|spec)\.\w+$|(^|\/)test_[^/]+\.py$|_test\.\w+$/.test(path);
 
 // Last n non-empty lines of a long output.

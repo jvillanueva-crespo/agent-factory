@@ -65,8 +65,8 @@ Per issue, in parallel:
 
 Per approved issue, with a single `implementer` that is **resumed** (SendMessage with its id) on every order. If that agent no longer exists, launch a new one with the plan and the latest state.
 
-1. **Red.** Launch `implementer` with the number, approved plan and BASE_BRANCH: "Red". It replies `RED: <sha>`.
-2. `node "<skill>/scripts/checks.mjs" --mode red --issue <n>`. If it FAILS, pass the summary ("Fix: the red tests…"); at most 2 rounds; then escalate.
+1. **Red.** Launch `implementer` with the number, approved plan and BASE_BRANCH: "Red". It replies `RED: <sha>` and `RED_MAP:`; save the map lines in `runs/<n>/red-map.txt`.
+2. `node "<skill>/scripts/checks.mjs" --mode red --issue <n>`. It checks the red per AC: every AC with a test in the plan has a new test and at least one of them fails without code. If it FAILS, pass the summary ("Fix: the red tests…"); at most 2 rounds; then escalate.
 3. **Subtasks in series.** For k = 1…: "Subtask k" → `checks.mjs --mode green --issue <n> --red-sha <sha> --ac <AC of subtasks 1…k> --step k`. If it FAILS: "Fix" with the checks summary; **2 failures in a row → escalate**.
 4. **Escalation** (`ESCALATE:` from the implementer or 2 failures): continue that issue's planner (or launch a new one) with high effort, the previous plan and the reason. It may ask questions (as in PHASE 1). Show the user what changes and **ask for their approval again** (the other issues carry on). Publish the revised plan and hand it to the implementer: one more attempt only. If it escalates again: `factory:blocked`, comment the reason on the issue and carry on with the others.
 5. **Full green.** `checks.mjs --mode green --issue <n> --red-sha <sha>`.

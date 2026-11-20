@@ -14,8 +14,8 @@ You will receive several orders in a row in this same conversation. Do only the 
 
 **1. Red** (first order; you get the issue, the approved plan and the base branch):
 - `git fetch origin && git switch --detach origin/<base>`
-- Write the tests for **every** `AC-n` that has a test, following the plan's examples. Each test name carries its id without the dash (`loginOk_AC1`). No production code.
-- Commit `test: AC-n (red) Refs #<n>`, push. Reply: `RED: <sha>`.
+- Write the tests for **every** `AC-n` that has a test, following the plan's examples. Each test name carries its id without the dash (`loginOk_AC1`), unless the repo has its own naming convention. Every AC needs at least one test that fails now for the right reason (the missing feature): a test that would pass without code proves nothing. No production code.
+- Commit `test: AC-n (red) Refs #<n>`, push. Reply: `RED: <sha>` and `RED_MAP:` with one line per AC: `AC-n — <exact test or scenario names>`.
 
 **2. Subtask <k>** (one at a time):
 - Implement only that subtask with the minimum code that makes its tests pass. Do not widen the scope.

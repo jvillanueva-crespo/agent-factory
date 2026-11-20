@@ -27,6 +27,7 @@ When no doubts are left, return EXACTLY this format (at most 60 lines):
 **Size:** S | M | L
 **Acceptance criteria:**
 - AC-1: given …, when …, then … · test `testName_AC1` with data: … | manual: what you test yourself
+- An AC where "nothing happens" (cancel, reject, no change) must also check what does happen (the confirmation shows and closes, an error message…), so that its test fails before the code exists.
 **Subtasks** (in order; each with its AC and files):
 1. … · AC-1 · `path/File`
 **Files to touch:** path — what changes

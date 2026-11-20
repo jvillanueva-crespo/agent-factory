@@ -9,7 +9,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
-  acOfTest, findFiles, git, matchesGlob, parseArgs, readConfig, readJUnit, repoRoot, run, runDir, tail, write,
+  acOfTest, findFiles, git, isTestFile, matchesGlob, parseArgs, readConfig, readJUnit, repoRoot, run, runDir, tail, write,
 } from './lib.mjs';
 
 const a = parseArgs();
@@ -54,6 +54,10 @@ if (!existsSync(wt)) {
   log += `$ git checkout origin/${branch}\n${r.output}\n`;
   if (!r.ok) { failures.push('Could not update the checks worktree.'); finish(false); }
 }
+// Untracked local files the build needs (## Factory → IMPL_COPY, e.g. local.properties). Never secrets.
+for (const file of (cfg.IMPL_COPY || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+  if (existsSync(join(dir, file))) copyFileSync(join(dir, file), join(wt, file));
+}
 
 const step = (name, cmd) => {
   if (!cmd) return { ok: true, output: '' };
@@ -84,21 +88,60 @@ if (mode === 'red') {
   const t = step('TEST', cfg.TEST);
   const cases = readTests();
   const sha = git('rev-parse HEAD', wt).output.trim();
+  // A command that never ran is not a red test (e.g. "./gradlew" under cmd.exe on Windows).
+  if (!t.ok && ([9009, 127].includes(t.code) || /is not recognized as an internal|no se reconoce como un comando|command not found/i.test(t.output))) {
+    failures.push(`The TEST command did not run: ${tail(t.output, 1)[0] || `code ${t.code}`}`);
+    if (process.platform === 'win32') failures.push('On Windows, write it as .\\gradlew (cmd.exe does not run ./gradlew).');
+    save('results-red.json', { ok: false, sha, tests: [] });
+    finish(false);
+  }
   if (!cases) {
     if (t.ok) failures.push('The tests pass without code: they prove nothing. Redo the tests for the criteria.');
     else notes.push('Tests do not compile or fail without a JUnit report: valid if the new classes are missing.');
     save('results-red.json', { ok: !t.ok, sha, tests: [] });
     finish(!t.ok, t.ok ? [] : tail(t.output, 3));
   }
-  const fresh = cases.filter((c) => acOfTest(c));
-  const passWithoutCode = fresh.filter((c) => c.status === 'pass');
-  const brokenOld = cases.filter((c) => !acOfTest(c) && c.status === 'fail');
-  if (!fresh.length) failures.push('No tests with an AC in the name (for example loginOk_AC1).');
-  passWithoutCode.slice(0, 5).forEach((c) => failures.push(`Passes without code: ${fmt(c)}`));
+  // New tests = the ones the red commit adds (their name is in its added lines), whatever the naming
+  // convention (Gherkin scenarios, uc01Ac12…). Only if none is found, fall back to the AC in the name.
+  const added = git(`show --format= --unified=0 ${sha}`, wt).output.split(/\r?\n/)
+    .filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
+  const testName = (c) => String(c.name ?? '').replace(/\[[^\]]*\]$/, '').replace(/\(.*\)$/, '').trim();
+  const isNew = (c) => testName(c).length >= 4 && added.includes(testName(c));
+  const byCommit = cases.some(isNew);
+  const fresh = cases.filter(byCommit ? isNew : (c) => acOfTest(c));
+  const brokenOld = cases.filter((c) => !fresh.includes(c) && c.status === 'fail');
+  if (!fresh.length) failures.push('No new tests found: none of the tests run is added by the red commit (nor has an AC in its name).');
   brokenOld.slice(0, 5).forEach((c) => failures.push(`Existing test broken: ${fmt(c)}`));
-  const ok = fresh.length > 0 && !passWithoutCode.length && !brokenOld.length;
+
+  // Red per AC: every AC with a test in the plan has at least one new test, and at least one of them fails.
+  // AC of a test: the implementer's RED_MAP (runs/<n>/red-map.txt, "AC-n — test names") or the AC in its name.
+  const mapFile = a['map-file'] || join(outDir, 'red-map.txt');
+  const planFile = a['plan-file'] || join(outDir, 'plan.md');
+  const map = existsSync(mapFile) ? readFileSync(mapFile, 'utf8').split(/\r?\n/)
+    .map((l) => l.match(/\bAC-?(\d+)\b\s*[—–:-]\s*(.*)$/)).filter(Boolean).map(([all, n, names]) => [all, `AC-${n}`, names]) : [];
+  const acsOf = (c) => {
+    const own = map.filter(([, , names]) => testName(c).length >= 4 && names.includes(testName(c))).map(([, id]) => id);
+    return own.length ? own : (acOfTest(c) ? [acOfTest(c)] : []);
+  };
+  const planAcs = existsSync(planFile) ? readFileSync(planFile, 'utf8').split(/\r?\n/)
+    .map((l) => l.match(/^\s*-?\s*\**(?:[A-Za-z]+\d*-)?AC-?(\d+)\**\s*:(.*)$/)).filter(Boolean)
+    .filter(([, , rest]) => !(/·\s*manual\b/i.test(rest) && !/·\s*tests?\b/i.test(rest))).map(([, n]) => `AC-${n}`) : [];
+  const warnings = [];
+  if (planAcs.length) {
+    for (const id of [...new Set(planAcs)]) {
+      const own = fresh.filter((c) => acsOf(c).includes(id));
+      if (!own.length) failures.push(`${id} has no test in the red commit.`);
+      else if (!own.some((c) => c.status === 'fail')) failures.push(`${id}: its tests pass without code, so they do not prove it. Rewrite them to fail for the right reason (${own.map(testName).slice(0, 3).join(', ')}).`);
+      else own.filter((c) => c.status === 'pass').forEach((c) => warnings.push(`Warning: ${id} test passes without code (another of its tests fails): ${testName(c)}`));
+    }
+    if (map.length) fresh.filter((c) => !acsOf(c).length).slice(0, 3).forEach((c) => failures.push(`Test outside the plan (no AC): ${fmt(c)}`));
+  } else {
+    notes.push('No plan with AC-n found: every new test must fail.');
+    fresh.filter((c) => c.status === 'pass').slice(0, 5).forEach((c) => failures.push(`Passes without code: ${fmt(c)}`));
+  }
+  const ok = fresh.length > 0 && !failures.length;
   save('results-red.json', { ok, sha, tests: cases });
-  finish(ok, ok ? [`Red verified: ${fresh.length} new tests fail, ${cases.length - fresh.length} existing pass. RED_SHA: ${sha}`] : []);
+  finish(ok, ok ? [`Red verified: ${fresh.filter((c) => c.status === 'fail').length} of ${fresh.length} new tests fail, ${cases.length - fresh.length} existing pass. RED_SHA: ${sha}`, ...warnings.slice(0, 3)] : warnings.slice(0, 2));
 }
 
 // ---------- GREEN: build, lint, tests (this subtask's), frozen tests, protected paths ----------
@@ -114,9 +157,14 @@ if (mode === 'green') {
   diff.filter((p) => matchesGlob(p, protectedGlobs)).slice(0, 3).forEach((p) => failures.push(`Protected path modified: ${p}`));
 
   if (a['red-sha']) {
-    const frozen = git(`show --name-only --pretty=format: ${a['red-sha']}`, wt).output.split(/\r?\n/).filter(Boolean);
+    const frozen = git(`show --name-only --pretty=format: ${a['red-sha']}`, wt).output.split(/\r?\n/).filter(Boolean).filter(isTestFile); // frozen = test files only: the red commit may carry production stubs that must be filled in
     const touched = git(`diff --name-only ${a['red-sha']} HEAD`, wt).output.split(/\r?\n/).filter(Boolean);
-    touched.filter((p) => frozen.includes(p)).slice(0, 3).forEach((p) => failures.push(`Frozen test modified since red: ${p}`));
+    // --approved-sha <sha,sha>: commits whose test edits the USER approved (listed in the report, never silent).
+    const approved = String(a['approved-sha'] || '').split(',').map((x) => x.trim()).filter(Boolean)
+      .filter((x) => git(`merge-base --is-ancestor ${x} HEAD`, wt).ok && /^test/i.test(git(`log -1 --format=%s ${x}`, wt).output.trim()));
+    const allowed = approved.flatMap((x) => git(`show --name-only --pretty=format: ${x}`, wt).output.split(/\r?\n/).filter(Boolean));
+    touched.filter((p) => frozen.includes(p) && !allowed.includes(p)).slice(0, 3).forEach((p) => failures.push(`Frozen test modified since red: ${p}`));
+    if (approved.length) notes.push(`Approved test edits (${approved.map((x) => x.slice(0, 7)).join(', ')}): ${[...new Set(allowed)].map((f) => basename(f)).join(', ')}`);
   } else notes.push('No --red-sha: frozen tests are not checked.');
 
   const t = step('TEST', cfg.TEST);
