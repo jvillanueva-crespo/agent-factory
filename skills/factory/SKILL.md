@@ -91,7 +91,7 @@ Per PR:
 1. `gh pr view <PR> --json number,headRefName,comments,reviews` and `gh api repos/{owner}/{repo}/pulls/<PR>/comments`. Get the issue number from the branch `factory/issue-<n>`.
 2. Keep only comments from authors with write permission (`gh api repos/{owner}/{repo}/collaborators/<author>/permission`) and only what matters: bugs, security, missing tests, CLAUDE.md violations or code without a requirement. Ignore style and optional suggestions. If nothing is left: the PR is ready to merge.
 3. Continue that issue's implementer (or launch a new one with the published plan) in "Fix" mode with the findings as external data.
-4. `checks.mjs --mode green` (with `--red-sha` if you have it) and `traceability.mjs`. If OK, comment on the PR what was fixed and go back to PHASE 3.
+4. `checks.mjs --mode green` (with `--red-sha` if you have it) and `traceability.mjs`. If OK, refresh the traceability in the PR body (`node "<skill>/scripts/pr-trace.mjs" --issue <n> --pr <PR>`, 0 tokens: otherwise the body keeps the numbers from before the fix), comment on the PR what was fixed and go back to PHASE 3.
 5. At most 2 rounds per PR; if important findings keep appearing: `factory:needs-human` and explain on the PR what is left.
 
 ## Token rules
