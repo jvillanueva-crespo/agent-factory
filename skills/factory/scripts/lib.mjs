@@ -39,7 +39,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
 }
 
 export const runDir = (dir, issue) => {
-  const d = join(dir, '.claude', 'factory', 'runs', issue ? String(issue) : '');
+  const d = join(dir, '.factory', 'runs', issue ? String(issue) : '');
   mkdirSync(d, { recursive: true });
   return d;
 };
@@ -51,7 +51,14 @@ export function run(cmd, cwd) {
   return { ok: r.status === 0, code: r.status, output: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
-export const git = (cmd, cwd) => run(`git ${cmd}`, cwd);
+// "./gradlew test" works in Git Bash but not in cmd.exe, which runs the commands here on Windows: ".\gradlew.bat test".
+export const forWindows = (cmd, cwd, win = process.platform === 'win32') => (!win ? cmd
+  : cmd.replace(/(^|[&|;(]\s*)\.\/([\w./-]+)/g, (all, before, file) => {
+    const ext = ['', '.bat', '.cmd'].find((e) => /\.(bat|cmd|exe)$/i.test(file + e) && existsSync(join(cwd, file + e)));
+    return ext === undefined ? all : `${before}.\\${file.replaceAll('/', '\\')}${ext}`;
+  }));
+
+export const git = (cmd, cwd) => run(`git -c core.quotepath=off ${cmd}`, cwd);
 
 // Minimal glob: ** = any path, * = anything without "/". Paths use "/".
 export function globToRegex(glob) {
@@ -114,6 +121,12 @@ export const append = (p, t) => appendFileSync(p, stripSecrets(t));
 
 // The AC-n ids that appear in a text, unique and in order.
 export const acIds = (t) => [...new Set(String(t).match(/\bAC-\d+\b/g) || [])];
+
+// Line of the plan that defines an AC: [id, rest]. "- AC-1: …", "- UC04-AC1: …", "- AC-1 (UC05-AC47): …", "- **AC-1 = UC05-AC47, …".
+export const acLine = (l) => {
+  const m = l.match(/^\s*-?\s*\**(?:[A-Za-z]+\d*-)?AC-?(\d+)\**(?:\s*[:.)\]—-]|\s*\([^)]*\)\**\s*[:—-]|\s*=\s*[\w-]+\**\s*[:,—-])\s*(.*)/);
+  return m && [`AC-${m[1]}`, m[2]];
+};
 
 // AC id a test belongs to, from its name: loginOk_AC1, test_AC_2_x, AC3Test…
 export const acOfTest = (t) => {

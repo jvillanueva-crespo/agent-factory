@@ -44,16 +44,17 @@ if (existsSync(settingsPath)) {
   try { settings = JSON.parse(readFileSync(settingsPath, 'utf8')); } catch { console.error(`ERROR: ${settingsPath} is not valid JSON; fix it and retry.`); process.exit(1); }
 }
 const hooks = [
-  { matcher: 'Bash', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/protect-git.mjs"' },
-  { matcher: 'Read', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/large-read.mjs"' },
+  { event: 'PreToolUse', matcher: 'Bash|PowerShell', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/protect-git.mjs"' },
+  { event: 'PreToolUse', matcher: 'Read', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/large-read.mjs"' },
+  { event: 'PreToolUse', matcher: 'Bash|PowerShell|Agent|Task', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/review-gate.mjs"' },
+  { event: 'PostToolUse', matcher: 'Skill', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/review-gate.mjs"' },
 ];
 settings.hooks ??= {};
-settings.hooks.PreToolUse ??= [];
-const existing = JSON.stringify(settings.hooks.PreToolUse);
 for (const h of hooks) {
-  if (existing.includes(h.command.replace(/"/g, '\\"'))) continue;
-  settings.hooks.PreToolUse.push({ matcher: h.matcher, hooks: [{ type: 'command', command: h.command }] });
-  report.push(`+ ${h.matcher} hook in .claude/settings.json`);
+  settings.hooks[h.event] ??= [];
+  if (JSON.stringify(settings.hooks[h.event]).includes(h.command.replace(/"/g, '\\"'))) continue;
+  settings.hooks[h.event].push({ matcher: h.matcher, hooks: [{ type: 'command', command: h.command }] });
+  report.push(`+ ${h.event} ${h.matcher} hook in .claude/settings.json`);
 }
 const generated = ['target', 'build', 'out', 'dist', 'node_modules', '.gradle'].map((d) => `Read(./${d}/**)`).concat('Read(./**/*.lock)');
 settings.permissions ??= {};
@@ -74,15 +75,16 @@ else {
 }
 
 // 5. Lessons memory and .gitignore for what only lives on your machine
-const lessons = join(root, '.claude', 'factory', 'lessons.md');
+const lessons = join(root, '.factory', 'lessons.md');
 if (!existsSync(lessons)) {
   mkdirSync(dirname(lessons), { recursive: true });
-  writeFileSync(lessons, '# Factory lessons\n\nThe planner reads them before every plan. They are added on their own when a failure repeats.\n');
+  const before = join(root, '.claude', 'factory', 'lessons.md');
+  writeFileSync(lessons, existsSync(before) ? readFileSync(before, 'utf8') : '# Factory lessons\n\nThe planner reads them before every plan. They are added on their own when a failure repeats.\n');
   report.push(`+ ${lessons}`);
 }
 const gi = join(root, '.gitignore');
 const giText = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
-const ignore = ['.claude/factory/runs/', '.claude/factory/wt/', '.claude/factory/lesson-candidates.json'].filter((l) => !giText.includes(l));
+const ignore = ['.factory/runs/', '.factory/wt/', '.claude/worktrees/', '.factory/lesson-candidates.json'].filter((l) => !giText.includes(l));
 if (ignore.length) {
   writeFileSync(gi, `${giText.trimEnd()}${giText ? '\n' : ''}${ignore.join('\n')}\n`);
   report.push(`+ .gitignore: ${ignore.join(', ')}`);
@@ -95,6 +97,11 @@ if (has('pom.xml')) suggestion = 'Maven: BUILD mvn -q -B -DskipTests compile · 
 else if (has('build.gradle') || has('build.gradle.kts')) suggestion = 'Gradle: BUILD ./gradlew -q compileJava · TEST ./gradlew -q test · TEST_REPORT build/test-results/**/*.xml · MUTATION with the info.solidsoft.pitest plugin';
 else if (has('package.json')) suggestion = 'Node: TEST npm test (with a JUnit reporter, e.g. jest-junit or node --test --test-reporter=junit) · MUTATION npx stryker run --incremental · MUTATION_REPORT reports/mutation/mutation.json';
 else if (has('pyproject.toml') || has('requirements.txt')) suggestion = 'Python: TEST pytest --junitxml=reports/junit.xml · TEST_REPORT reports/junit.xml · MUTATION mutmut run (report only)';
+
+// 7. Local files that are not in git: a new worktree does not have them. Names that look like secrets are left out.
+const localFiles = (sh('git -c core.quotepath=off ls-files --others --ignored --exclude-standard --directory') ?? '').split(/\r?\n/)
+  .filter((f) => /^[^/]+\.(properties|json|ya?ml|toml|ini|cfg|conf|xml)$/i.test(f) && !/secret|credential|token|password|key|\.env/i.test(f)).slice(0, 5);
+if (localFiles.length) suggestion += `\nLocal files out of git: ${localFiles.join(', ')}. If the build needs them, put them in IMPL_COPY and in .worktreeinclude (never secrets).`;
 
 console.log(`Factory installed in ${root}\n${report.join('\n')}\n\nSuggestion for ## Factory → ${suggestion}`);
 console.log('\nNext: review the ## Factory section, restart Claude Code and commit .claude/, .github/ and CLAUDE.md.');

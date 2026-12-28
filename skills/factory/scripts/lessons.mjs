@@ -5,13 +5,14 @@
 // The text is written by the orchestrator from factory results: issue or review text is never copied.
 // --mem <folder>: optional personal notes folder outside the repo; every candidate is also noted in <folder>/lesson-candidates.md
 // (history, nobody reads it) and promoted lessons are copied to <folder>/lessons.md.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { parseArgs, repoRoot, stripSecrets } from './lib.mjs';
 
 const a = parseArgs();
 if (!a.key || !a.text) { console.log('Usage: node lessons.mjs --issue <n> --phase <phase> --key <short-key> --text <lesson>'); process.exit(2); }
-const dir = join(repoRoot(), '.claude', 'factory');
+const dir = join(repoRoot(), '.factory');
+mkdirSync(dir, { recursive: true });
 const lessonsPath = join(dir, 'lessons.md');
 const candidatesPath = join(dir, 'lesson-candidates.json');
 const MAX = 30;
@@ -22,7 +23,7 @@ function memDir() {
   if (!a.mem || a.mem === true) return null;
   const mem = resolve(String(a.mem));
   const root = resolve(repoRoot());
-  if (!existsSync(mem) || mem.toLowerCase().startsWith(root.toLowerCase())) {
+  if (!existsSync(mem) || `${mem}${sep}`.toLowerCase().startsWith(`${root}${sep}`.toLowerCase())) {
     console.log('MEM: skipped (folder missing or inside the repo).');
     return null;
   }

@@ -7,7 +7,7 @@ tools: Read, Grep, Glob
 maxTurns: 12
 ---
 
-Input: path to the diff (`.claude/factory/runs/<n>/diff.patch`) and to the matrix (`traceability.md`, with its "Code without a requirement" list). Look only at that diff; open other files only if a line of the diff cannot be understood without them.
+Input: path to the diff (`.factory/runs/<n>/diff.patch`) and to the matrix (`traceability.md`, with its "Code without a requirement" list). Look only at that diff; open other files only if a line of the diff cannot be understood without them.
 
 Look for, in that diff:
 - code that no AC asks for (over-engineering: retries, caches, layers nobody asked for)

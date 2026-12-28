@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Traceability matrix + test report for an issue (0 tokens).
 //   node traceability.mjs --issue 12 --plan-file plan.md --traces-file traces.txt
-// Reads what checks.mjs left in .claude/factory/runs/<n>/ and writes traceability.md there.
+// Reads what checks.mjs left in .factory/runs/<n>/ and writes traceability.md there.
 // In reverse: changed code that appears in no AC's TRACES shows up as "Code without a requirement".
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { acsOfTest, isTestFile, parseArgs, readRedMap, repoRoot, runDir, write } from './lib.mjs';
+import { acLine, acsOfTest, isTestFile, parseArgs, readRedMap, repoRoot, runDir, write } from './lib.mjs';
 
 const a = parseArgs();
 if (!a.issue || !a['plan-file']) { console.log('Usage: node traceability.mjs --issue <n> --plan-file <plan.md> [--traces-file <traces.txt>]'); process.exit(2); }
@@ -21,9 +21,8 @@ const map = readRedMap(d);
 // Criteria from the plan: the line that defines each AC ("- AC-1: …" or "- UC04-AC1: …"); "manual" on the line = you test it.
 const acs = new Map();
 for (const l of plan.split(/\r?\n/)) {
-  const m = l.match(/^\s*-?\s*\**(?:[A-Za-z]+\d*-)?AC-?(\d+)\**\s*[:.)\]—-]\s*(.*)/);
-  const id = m && `AC-${m[1]}`;
-  if (m && !acs.has(id)) acs.set(id, { text: m[2].split(' · ')[0].replace(/\*\*|`/g, '').slice(0, 70), manual: /\bmanual\b/i.test(l), files: [] });
+  const [id, text] = acLine(l) ?? [];
+  if (id && !acs.has(id)) acs.set(id, { text: text.split(' · ')[0].replace(/\*\*|`/g, '').replace(/^(.{0,200})(\s.*)?$/s, (all, a, b) => (b ? `${a}…` : a.slice(0, 200))), manual: /\bmanual\b/i.test(l), files: [] });
 }
 // TRACES: "AC-n — files — tests"
 for (const l of traces.split(/\r?\n/)) {
@@ -47,7 +46,7 @@ for (const [id, ac] of acs) {
   const alive = (mutation?.alive ?? []).filter((v) => ac.files.some((f) => same(v.file, f))).length;
   let status;
   if (isManual) { status = 'manual 👤'; manuals++; } else if (!own.length) { status = 'no test ⚠️'; noTest++; } else if (own.some((t) => t.status === 'fail')) { status = 'fails ❌'; failing++; } else { status = 'covered ✅'; covered++; }
-  rows.push(`| ${id} | ${ac.text || '—'} | ${[...new Set(ac.files)].map((f) => `\`${f.split('/').pop()}\``).join(', ') || '—'} | ${own.map((t) => `\`${t.name}\``).join(', ') || '—'} | ${redOk === null ? '—' : redOk ? '✓' : '✗'} | ${mutation && !mutation.skipped ? (alive ? `${alive} alive` : '✓') : '—'} | ${status} |`);
+  rows.push(`| ${id} | ${ac.text || '—'} | ${ac.files.filter((f, i) => ac.files.findIndex((g) => same(f, g)) === i).map((f) => `\`${f.split('/').pop()}\``).join(', ') || '—'} | ${own.map((t) => `\`${t.name}\``).join(', ') || '—'} | ${redOk === null ? '—' : redOk ? '✓' : '✗'} | ${mutation && !mutation.skipped ? (alive ? `${alive} alive` : '✓') : '—'} | ${status} |`);
 }
 
 const traced = [...acs.values()].flatMap((c) => c.files);
