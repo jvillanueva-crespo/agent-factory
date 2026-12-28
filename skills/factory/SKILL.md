@@ -104,6 +104,8 @@ With REVIEW `before-pr` the PR is already reviewed: skip this phase unless you c
 
 From the JSONL log and the matrices: table issue | PR | status (in review / blocked / needs a person / needs-info / waiting for the merge of #<first>) | rounds | AC covered/no test/manual | mutation | tokens by model. Below it, the lessons promoted in this batch (from `lessons.md`) so the user can delete the ones they do not like. Remind them that the merge is theirs: never merge. For each waiting issue, give the command to run after that merge (`/factory <n>`: it reuses the approved plan). Suggest `/clear`.
 
+**Barriers.** Then look at what went wrong in this batch: the `fail` and `escalate` lines of the log with their notes, `.factory/lesson-candidates.json` and what the user had to correct. If a hook, a check or a line of configuration would have stopped it, propose it under the table: at most 2, one line each, `what happened → what would stop it → what it costs`. Only for failures of this batch, never general advice; if there are none, say nothing. Do not build it: the user decides.
+
 ---
 
 ## FIX MODE: `/factory fix <PR> [PR...]` (automatic, except the publishing gate)

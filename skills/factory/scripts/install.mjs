@@ -52,7 +52,23 @@ const hooks = [
 settings.hooks ??= {};
 for (const h of hooks) {
   settings.hooks[h.event] ??= [];
-  if (JSON.stringify(settings.hooks[h.event]).includes(h.command.replace(/"/g, '\\"'))) continue;
+  const groups = settings.hooks[h.event].filter((g) => (g.hooks ?? []).some((x) => x.command === h.command));
+  const [group] = groups;
+  if (group) {
+    // Installed by an older version: add the tools it did not cover. No matcher or "*" already covers them all.
+    const covered = groups.some((g) => !g.matcher) ? [] : groups.flatMap((g) => g.matcher.split('|'));
+    const missing = h.matcher.split('|').filter((t) => !covered.includes(t));
+    if (!covered.length || !covered.every((t) => /^\w+$/.test(t)) || !missing.length) continue;
+    const matcher = [...group.matcher.split('|'), ...missing].join('|');
+    if (group.hooks.length === 1) group.matcher = matcher;
+    else { // it shares the group with other hooks: move only ours
+      const own = group.hooks.find((x) => x.command === h.command);
+      group.hooks = group.hooks.filter((x) => x !== own);
+      settings.hooks[h.event].push({ matcher, hooks: [own] });
+    }
+    report.push(`+ ${h.event} hook now also covers ${missing.join(', ')}: ${h.command.match(/[\w-]+\.mjs/)[0]}`);
+    continue;
+  }
   settings.hooks[h.event].push({ matcher: h.matcher, hooks: [{ type: 'command', command: h.command }] });
   report.push(`+ ${h.event} ${h.matcher} hook in .claude/settings.json`);
 }
